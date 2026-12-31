@@ -1,25 +1,16 @@
-# voxrouter
+# VoxRouter
 
-**Talk to your Mac; it codes.** A voice assistant that dispatches tasks to
-Claude Code or Codex — whichever still has quota — and moves a task to the other
-engine mid-run if the first one runs out.
+[Follow a handoff](docs/handoff.md) · [Install](#install) · [Routing policy](#how-engine-selection-works) · [Configuration](#configuration)
 
-Hold a key, say *"run the tests and fix what breaks"*, and it transcribes
-on-device, picks an engine, runs it headless, and tells you when it's done.
+VoxRouter is a Swift menu bar app for macOS. Hold a key, say “run the tests and fix what breaks”, and release. VoxRouter transcribes the request on your Mac, selects Claude Code or Codex and reads back a short result.
 
-- **Quota-aware routing.** Reads live usage and picks the engine with headroom,
-  with hysteresis so it doesn't thrash between them.
-- **Survives running out.** A task that dies at 80% on one engine continues on
-  the other, with a journal of what was already done.
-- **Remembers.** "Run the tests" → "now fix those failures" works.
-- **Fully on-device speech.** No API keys, no network, nothing leaves the Mac.
-- **Menu bar app** with live status, quota, and conversation history.
+If the selected engine reaches a usage limit, VoxRouter passes the original task and a record of progress to the other engine. You can inspect the [six events from a scripted run](docs/handoff.md) or run the example tests without connecting an account.
 
-Requires macOS 26+ (speech), Swift 6, [OpenUsage](https://www.openusage.ai) for
-quota, and at least one of Claude Code / Codex installed.
+- **Routing.** Keep the current engine while it has enough quota. Switching too often costs context.
+- **Follow-up requests.** Conversation history connects “run the tests” to “now fix those failures”.
+- **Speech and data.** Speech recognition runs on the Mac. A coding task goes to the selected CLI, which may send the request and project context to its provider. The local journal can include file names, actions and model output.
 
-> **Status:** built and used daily by its author, but young. The wake word isn't
-> implemented yet — activation is push-to-talk. Interfaces may change.
+Voice mode requires macOS 26 or later and at least one configured coding CLI. [OpenUsage](https://www.openusage.ai) supplies optional quota data. Activation is push-to-talk.
 
 ## Status
 
@@ -28,7 +19,7 @@ quota, and at least one of Claude Code / Codex installed.
 | Quota reading (OpenUsage) | **done**, verified against live data |
 | Engine routing with hysteresis | **done**, 20 tests |
 | Headless dispatch + streaming | **done**, verified end to end through codex |
-| Cross-engine failover + handoff journal | **done**, 9 integration tests |
+| Cross-engine failover and handoff journal | [14 focused tests and a sample run](docs/handoff.md) |
 | Conversation memory across commands | **done** — see [Conversation memory](#conversation-memory) |
 | Audio tap + VAD + segmentation | **done**, 23 tests, verified on live mic — but see [VAD limits](#vad-limits-measured) |
 | Push-to-talk (⌃⌥Space) | **done**, 15 tests; registration verified live, key delivery needs a human finger |
@@ -625,11 +616,12 @@ to a process the window server treats as an application, so a plain
 
 ## Speech-to-text
 
-On-device via `SpeechAnalyzer` / `SpeechTranscriber` (macOS 26+) behind the
-`Transcriber` protocol, so Parakeet-MLX or whisper.cpp is a new conformance
-rather than a rewrite. No network, no API key, nothing leaves the machine.
+VoxRouter uses Apple’s `SpeechAnalyzer` and `SpeechTranscriber` on macOS 26 and later.
+The `Transcriber` protocol keeps speech recognition separate from task routing.
+After the initial model download, transcription runs locally. The selected
+coding CLI handles the resulting task text.
 
-One-time model download:
+Download the speech model once.
 
 ```bash
 voxrouter transcribe --install
@@ -736,25 +728,7 @@ stops. Being talked over is the fastest way to make an assistant annoying.
 
 ### Download
 
-```bash
-curl -L https://github.com/Yash03x/voxrouter/releases/latest/download/VoxRouter-macos-arm64.zip -o /tmp/vox.zip \
-  && ditto -x -k /tmp/vox.zip /Applications \
-  && xattr -dr com.apple.quarantine /Applications/VoxRouter.app \
-  && open /Applications/VoxRouter.app
-```
-
-That downloads it, installs it, clears the quarantine flag, and launches it.
-
-**Why the `xattr` line is needed.** The app is signed, but with a self-signed
-certificate rather than an Apple Developer ID, so Gatekeeper refuses anything
-downloaded from the internet. Removing the quarantine flag is the standard
-workaround. If you'd rather not do that for a tool that runs shell commands —
-entirely reasonable — [build from source](#build-from-source) instead; locally
-built apps are never quarantined and it takes about 30 seconds.
-
-Getting rid of the warning properly requires a paid Apple Developer ID
-($99/year); the tooling for it is already in place, see
-[Scripts/RELEASING.md](Scripts/RELEASING.md).
+The [latest release](https://github.com/Yash03x/voxrouter/releases/latest) includes an Apple Silicon build. It uses a self-signed certificate, and macOS may block it. You can also [build from source](#build-from-source) after reviewing the code and [release process](Scripts/RELEASING.md).
 
 ### What you need
 
@@ -767,8 +741,8 @@ Getting rid of the warning properly requires a paid Apple Developer ID
 
 ### Build from source
 
-Requires macOS 26+ (for on-device speech), Swift 6, and
-[OpenUsage](https://www.openusage.ai) running for quota data.
+Building requires Swift 6. Voice mode needs macOS 26 or later. Run
+[OpenUsage](https://www.openusage.ai) to enable quota-based routing.
 
 ```bash
 git clone https://github.com/Yash03x/voxrouter.git
